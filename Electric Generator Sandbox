@@ -1,0 +1,1429 @@
+<!--
+======================================================================
+[PROJECT] 3D Electric Generator Sandbox (เครื่องกำเนิดไฟฟ้าจำลอง 3 มิติ)
+[VERSION] 2.2 - Google Sites Robust Math Edition
+
+[DESCRIPTION]
+เว็บแอปพลิเคชันหน้าเดียว (Single Page Application) เชิงโต้ตอบสำหรับใช้เป็นสื่อการสอนวิชาฟิสิกส์ 
+เรื่องการเหนี่ยวนำแม่เหล็กไฟฟ้า (Electromagnetic Induction) ผู้เรียนสามารถหมุนขดลวดในพื้นที่
+3 มิติ ปรับความเร็ว ความเข้มสนามแม่เหล็ก และดูผลลัพธ์แรงดันไฟฟ้าที่เกิดขึ้นจริงผ่านออสซิลโลสโคป
+รองรับทั้งกระแสสลับ (AC) และกระแสตรง (DC)
+
+[TECHNOLOGIES USED]
+- HTML5 Canvas & JavaScript (ES6+)
+- Tailwind CSS (สำหรับการจัดการ UI และ Responsive Design)
+- Three.js (สำหรับการเรนเดอร์ภาพ 3 มิติ อุปกรณ์และเอฟเฟกต์แสง)
+- KaTeX (สำหรับการเรนเดอร์สมการคณิตศาสตร์และสูตรฟิสิกส์)
+
+[CORE FEATURES]
+1. 3D WebGL Physics Scene (ขดลวด, แม่เหล็ก, วงแหวนสัมผัส, แปรงถ่าน)
+2. Real-time EMF Calculation (คำนวณแรงดันตามสูตร Faraday's Law)
+3. Live Oscilloscope (วาดกราฟแรงดันไฟฟ้าแบบ Real-time บน 2D Canvas)
+4. Bilingual System (ระบบสลับภาษา ไทย-อังกฤษ โดยไม่ต้องโหลดหน้าใหม่)
+5. Google Sites Safe Loader (ระบบเช็กโหลด Library ป้องกันบั๊กสมการไม่เรนเดอร์)
+======================================================================
+-->
+<!DOCTYPE html>
+<html lang="th" class="h-full bg-slate-950">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Electric Generator - opensimlab.org</title>
+    
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts (Sarabun & Inter) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=Sarabun:ital,wght@0,300;0,400;0,600;0,700;1,300&display=swap" rel="stylesheet">
+    
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- MathJax for Beautiful Mathematical Equations (Replaced KaTeX for Google Sites compatibility) -->
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']],
+                displayMath: [['$$', '$$'], ['\\[', '\\]']]
+            },
+            startup: {
+                typeset: false // ปิดการเรนเดอร์อัตโนมัติ เพื่อให้เรนเดอร์เองหลังเปลี่ยนภาษา
+            }
+        };
+    </script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    
+    <!-- Three.js CDN and OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    
+    <style>
+        /* ตั้งค่าฟอนต์หลักเป็น Sarabun สำหรับภาษาไทย และ Inter สำหรับภาษาอังกฤษ */
+        body {
+            font-family: 'Sarabun', 'Inter', sans-serif;
+            letter-spacing: 0.015em;
+        }
+        /* ตกแต่ง Scrollbar ให้ดูเรียบหรูเข้ากับธีมมืด */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #090d16; }
+        ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #334155; }
+        
+        /* สไตล์กรอบกระจก (Glassmorphism) สำหรับ Panel ต่างๆ */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.75);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        /* ขยายขนาดตู้สมการให้สวยงามอ่านง่าย */
+        .latex-container {
+            font-size: 1.2em;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body class="text-slate-100 min-h-screen flex flex-col bg-slate-950 overflow-x-hidden text-sm md:text-base">
+
+    <!-- Header/Navigation Bar (ส่วนหัวของแอปพลิเคชัน) -->
+    <header class="glass-panel border-b border-slate-800 py-4 px-6 flex flex-wrap justify-between items-center z-20 shrink-0 sticky top-0">
+        <div class="flex items-center gap-4">
+            <div class="bg-gradient-to-tr from-orange-500 to-amber-600 p-3 rounded-xl shadow-lg shadow-orange-500/20">
+                <i class="fa-solid fa-bolt text-2xl text-white animate-pulse"></i>
+            </div>
+            <div>
+                <h1 id="header-title" class="font-bold text-xl md:text-2xl tracking-wide bg-gradient-to-r from-white via-slate-200 to-amber-400 bg-clip-text text-transparent">
+                    Electric Generator
+                </h1>
+                <p id="header-subtitle" class="text-sm text-slate-400 mt-1">เรียนรู้ทฤษฎีการเหนี่ยวนำด้วยโมเดลฟิสิกส์และการวัดผลเสมือนจริงแบบอินเทอร์แอคทีฟ</p>
+            </div>
+        </div>
+        
+        <!-- EN | TH Bilingual Switcher (ปุ่มสลับภาษา) -->
+        <div class="flex items-center gap-4 mt-3 sm:mt-0">
+            <div class="flex items-center bg-slate-900 border border-slate-800 p-1 rounded-xl shadow-inner shrink-0">
+                <button id="lang-en-btn" class="px-4 py-2 rounded-lg text-sm font-bold transition-all duration-300">
+                    EN
+                </button>
+                <button id="lang-th-btn" class="px-4 py-2 rounded-lg text-sm font-bold transition-all duration-300">
+                    TH
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace (พื้นที่แสดงผลเนื้อหาหลัก เลื่อนสกอร์ลได้) -->
+    <div class="flex-1 overflow-y-auto">
+
+        <!-- SECTION 1: Physics Theory (ส่วนอธิบายทฤษฎีทางฟิสิกส์ให้เข้าใจง่าย) -->
+        <section class="max-w-7xl mx-auto px-4 py-8 lg:px-8">
+            <div class="bg-slate-900/50 rounded-2xl border border-slate-800/80 p-6 md:p-8 mb-6 shadow-xl">
+                <div class="flex items-center gap-4 mb-8 border-b border-slate-800 pb-5">
+                    <span class="bg-amber-500/10 text-amber-400 p-3 rounded-xl text-2xl"><i class="fa-solid fa-book-open"></i></span>
+                    <div>
+                        <h2 id="sec1-title" class="font-bold text-xl md:text-2xl text-slate-100">ที่มา หลักการ และทฤษฎีที่เข้าใจง่าย</h2>
+                        <p id="sec1-subtitle" class="text-sm text-slate-400 mt-1">เรียนรู้กลไกการเปลี่ยนแรงกลให้กลายเป็นพลังงานไฟฟ้าผ่านการทดลองของฟาราเดย์</p>
+                    </div>
+                </div>
+
+                <!-- Theory Details Grid (กริดแบ่งเนื้อหาซ้าย-ขวา) -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch mb-8">
+                    <!-- Left: Text Explanations (อธิบายแบบภาษาพูดให้เด็กเข้าใจง่าย) -->
+                    <div class="lg:col-span-7 space-y-6 leading-relaxed text-base text-slate-300">
+                        <div>
+                            <h3 id="theory1-title" class="font-bold text-amber-400 text-lg mb-2">1. หัวใจของการผลิตกระแสไฟฟ้า</h3>
+                            <p id="theory1-desc">
+                                ไมเคิล ฟาราเดย์ ค้นพบความลับของธรรมชาติที่ว่า 
+                                <span class="text-white font-semibold">"เมื่อเรานำขดลวดไปเคลื่อนที่ตัดผ่านเส้นแรงแม่เหล็ก จะกระตุ้นให้เกิดแรงดันไฟฟ้าและมีกระแสไฟฟ้าไหลออกมาได้เอง"</span> 
+                                นี่คือหลักการ "การเหนี่ยวนำแม่เหล็กไฟฟ้า" ซึ่งเป็นหัวใจหลักของโรงไฟฟ้าทุกแห่งบนโลกที่แปลงแรงหมุน (เช่น กังหันลม เขื่อนน้ำ) ให้กลายเป็นไฟฟ้ามาสู่บ้านเรา
+                            </p>
+                        </div>
+                        <div>
+                            <h3 id="theory2-title" class="font-bold text-amber-400 text-lg mb-2">2. ปริมาณไฟฟ้าที่ผลิตได้ (กฎของฟาราเดย์)</h3>
+                            <p id="theory2-desc">
+                                ไฟฟ้าจะผลิตออกมาได้มากหรือน้อยนั้นขึ้นอยู่กับปัจจัยหลัก 3 อย่าง คือ ความแรงของแม่เหล็ก ($B$), พื้นที่ของขดลวด, และความเร็วในการหมุน หากหมุนเร็วและแม่เหล็กแรง ก็จะได้ไฟเยอะขึ้นตามสูตรด้านขวามือ:
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Right: Math equations inside containers (กล่องแสดงสูตรคณิตศาสตร์ KaTeX) -->
+                    <div class="lg:col-span-5 flex flex-col justify-center gap-5 bg-slate-950/60 rounded-2xl p-6 border border-slate-800">
+                        <div class="text-center py-2 border-b border-slate-900">
+                            <span id="formula-header" class="text-sm uppercase font-bold text-slate-400 tracking-wider">สมการสำคัญของฟาราเดย์</span>
+                        </div>
+                        <div id="formula-emf" class="latex-container text-center py-3">
+                            <p class="text-slate-400 text-sm mb-3">แรงเคลื่อนไฟฟ้าเหนี่ยวนำ (EMF):</p>
+                            <div class="text-2xl text-cyan-300 font-mono my-2">$$\varepsilon = -N \frac{\Delta \Phi_B}{\Delta t}$$</div>
+                        </div>
+                        <div id="formula-flux" class="latex-container text-center py-3 border-t border-slate-900/60">
+                            <p class="text-slate-400 text-sm mb-3">ฟลักซ์แม่เหล็ก ($\Phi_B$) ที่ไหลผ่านพื้นที่หน้าตัดขดลวด:</p>
+                            <div class="text-xl text-emerald-300 font-mono my-2">$$\Phi_B = \vec{B} \cdot \vec{A} = B A \cos(\theta)$$</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Bottom Concept Cards (การ์ดอธิบายแนวคิดเพิ่มเติม) -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-slate-800/60">
+                    <div class="bg-slate-950/40 p-6 rounded-2xl border border-slate-800/40">
+                        <h4 id="lenz-title" class="font-bold text-orange-400 mb-3 flex items-center gap-2 text-base">
+                            <i class="fa-solid fa-compass"></i> กฎของเลนซ์ (แรงต้านจากธรรมชาติ)
+                        </h4>
+                        <p id="lenz-desc" class="text-sm text-slate-400 leading-relaxed">
+                            สังเกตเครื่องหมายลบ ($-$) ในสูตร สิ่งนี้มาจากธรรมชาติที่มักจะ "ต่อต้านการเปลี่ยนแปลง" เสมอ กระแสไฟฟ้าที่เกิดขึ้นจะสร้างสนามแม่เหล็กใหม่มาผลักต้านทานการหมุนของเรา 
+                            (นี่คือเหตุผลว่าทำไม ยิ่งเราเปิดเครื่องใช้ไฟฟ้าเยอะ เครื่องปั่นไฟยิ่งฝืดและต้องใช้แรงหมุนมากขึ้น)
+                        </p>
+                    </div>
+                    <div class="bg-slate-950/40 p-6 rounded-2xl border border-slate-800/40">
+                        <h4 id="fleming-title" class="font-bold text-pink-400 mb-3 flex items-center gap-2 text-base">
+                            <i class="fa-solid fa-hand"></i> กฎมือขวา (หาทิศทางกระแสไฟ)
+                        </h4>
+                        <p id="fleming-desc" class="text-sm text-slate-400 leading-relaxed">
+                            เราสามารถหาทิศทางไฟได้ง่ายๆ โดยกางมือขวาให้ 3 นิ้วตั้งฉากกัน: <br>
+                            👍 <strong>นิ้วโป้ง</strong> ชี้ตามทิศการเคลื่อนที่ของลวด ($\vec{v}$)<br>
+                            👉 <strong>นิ้วชี้</strong> ชี้ตามทิศสนามแม่เหล็กจาก N ไป S ($\vec{B}$)<br>
+                            🖕 <strong>นิ้วกลาง</strong> จะบอกทิศทางของกระแสไฟฟ้าที่ได้ ($\vec{I}$)
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- SECTION 2: 3D Interactive Lab Space (พื้นที่จำลอง 3 มิติ และควบคุมการทดลอง) -->
+        <section class="max-w-7xl mx-auto px-4 pb-14 lg:px-8">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                
+                <!-- Left Side: Interactive 3D Viewport (กล่องเรนเดอร์ WebGL และ กราฟ) -->
+                <div class="lg:col-span-7 flex flex-col gap-6">
+                    <!-- 3D Sandbox Container -->
+                    <div class="glass-panel rounded-3xl border border-slate-800 overflow-hidden relative flex flex-col shadow-2xl">
+                        
+                        <!-- 3D Viewport Controls Overlay (ปุ่มมุมกล้องทับบน 3D) -->
+                        <div class="absolute top-5 left-5 z-10 flex flex-col gap-3 pointer-events-none">
+                            <span class="glass-panel text-xs uppercase font-bold text-slate-300 px-4 py-2 rounded-xl flex items-center gap-2 w-max shadow-lg">
+                                <i class="fa-solid fa-cube text-amber-400 animate-spin-slow"></i> 3D Sandbox View
+                            </span>
+                            
+                            <!-- Camera View Selection Buttons (ปุ่มเปลี่ยนมุมกล้อง) -->
+                            <div class="flex flex-wrap gap-1.5 pointer-events-auto bg-slate-950/80 p-2 rounded-xl border border-slate-800 backdrop-blur-md w-max">
+                                <button id="btn-cam-iso" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-600 text-white hover:bg-amber-500 transition shadow">3D Isometric</button>
+                                <button id="btn-cam-front" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition">Front</button>
+                                <button id="btn-cam-side" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition">Side</button>
+                                <button id="btn-cam-top" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition">Top</button>
+                            </div>
+                        </div>
+
+                        <!-- Real-time HUD Indicator overlay (แผงบอกค่าสถานะแบบเรียลไทม์) -->
+                        <div class="absolute top-5 right-5 z-10 flex flex-col gap-2 text-right pointer-events-none">
+                            <div class="glass-panel p-4 rounded-2xl text-xs space-y-2 pointer-events-auto backdrop-blur-md shadow-xl border border-slate-700/50">
+                                <div id="hud-title" class="font-bold text-slate-200 mb-2 border-b border-slate-700 pb-2 flex items-center gap-2">
+                                    <i class="fa-solid fa-circle-dot text-amber-500"></i> <span id="text-hud-title">สถานะแบบเรียลไทม์</span>
+                                </div>
+                                <div class="flex items-center gap-3 justify-end">
+                                    <span id="hud-emf-label" class="text-slate-400">แรงดันไฟฟ้าเหนี่ยวนำ:</span>
+                                    <span id="hud-emf-text" class="font-mono font-bold text-amber-400 text-sm">0.00 V</span>
+                                </div>
+                                <div class="flex items-center gap-3 justify-end">
+                                    <span id="hud-rpm-label" class="text-slate-400">ความเร็วการหมุน:</span>
+                                    <span id="hud-rpm-text" class="font-mono font-bold text-emerald-400 text-sm">30 RPM</span>
+                                </div>
+                                <div class="flex items-center gap-3 justify-end text-right mt-1 pt-1 border-t border-slate-800">
+                                    <span id="hud-brush-label" class="text-slate-400 text-[11px]">การจ่ายไฟ:</span>
+                                    <span id="hud-brush-polarity" class="font-mono font-bold text-amber-400 text-[11px]">สลับขั้วไฟฟ้า</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Three.js Canvas Container (พื้นที่สำหรับ WebGL) -->
+                        <div id="canvas-container" class="w-full h-[550px] bg-slate-950 cursor-grab active:cursor-grabbing">
+                            <!-- จะถูก Inject ด้วย Three.js JavaScript -->
+                        </div>
+
+                        <!-- Interactive helper notes -->
+                        <div class="absolute bottom-4 left-5 z-10 text-xs text-slate-400 pointer-events-none bg-slate-900/60 px-3 py-1.5 rounded-lg backdrop-blur-sm border border-slate-800">
+                            <i class="fa-solid fa-mouse mr-1.5"></i> คลิกเมาส์ค้างเพื่อหมุนมุมมอง | สกรอลล์เพื่อซูมเข้า-ออก
+                        </div>
+                    </div>
+
+                    <!-- Realtime Oscilloscope Display (จอวาดกราฟแรงดันไฟฟ้า 2D) -->
+                    <div class="bg-slate-900/60 border border-slate-800/80 rounded-3xl p-5 flex flex-col gap-4 shadow-xl">
+                        <div class="flex flex-wrap justify-between items-center gap-3">
+                            <div class="flex items-center gap-3">
+                                <span id="osc-title" class="text-sm font-bold text-slate-200 flex items-center gap-2">
+                                    <i class="fa-solid fa-wave-square text-amber-400 animate-pulse text-lg"></i>
+                                    <span id="text-osc-title">กราฟแสดงผลแรงดันไฟฟ้า (Oscilloscope | ±30V)</span>
+                                </span>
+                            </div>
+                            
+                            <!-- Vertical height / amplitude gain slider (ตัวปรับสเกลกราฟให้เห็นชัดขึ้น) -->
+                            <div class="flex items-center gap-3 bg-slate-950/80 px-4 py-2 rounded-xl border border-slate-700">
+                                <span id="osc-gain" class="text-xs text-slate-400 font-bold uppercase flex items-center gap-1.5">
+                                    <i class="fa-solid fa-arrows-up-down"></i> <span id="text-osc-gain">ขยายกราฟ:</span>
+                                </span>
+                                <input type="range" id="param-graph-gain" min="20" max="180" value="85" class="w-24 h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-500">
+                                <span id="gain-display" class="font-mono text-xs font-bold text-amber-400 w-8 text-right">1.0x</span>
+                            </div>
+                        </div>
+
+                        <!-- Canvas viewport สำหรับวาดกราฟ -->
+                        <div class="h-[200px] bg-slate-950 rounded-2xl border border-slate-700 overflow-hidden relative shadow-inner">
+                            <canvas id="oscilloscope" class="w-full h-full block"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Side: Simulation Control Panel (แผงควบคุมหลัก) -->
+                <div class="lg:col-span-5 flex flex-col gap-6">
+                    
+                    <!-- Main Control Panel Card -->
+                    <div class="glass-panel rounded-3xl border border-slate-800 p-6 md:p-8 flex flex-col shadow-xl">
+                        <h3 id="panel-title" class="text-base font-bold text-slate-100 mb-5 flex items-center gap-2 uppercase tracking-wide border-b border-slate-700 pb-3">
+                            <i class="fa-solid fa-sliders text-amber-500 text-lg"></i> แผงควบคุมตัวแปรการทดลอง
+                        </h3>
+
+                        <!-- SWITCH FOR GENERATOR TYPE (AC vs DC) (เลือกชนิดเครื่องกำเนิด) -->
+                        <div class="mb-6">
+                            <label id="panel-type-label" class="text-sm text-slate-300 font-semibold block mb-3">1. เลือกประเภทเครื่องกำเนิดไฟฟ้า:</label>
+                            <div class="bg-slate-950 p-1.5 rounded-2xl flex border border-slate-800/80 shadow-inner">
+                                <button id="btn-type-ac" class="flex-1 py-3 px-3 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-md">
+                                    <i class="fa-solid fa-arrows-left-right-to-line text-lg"></i> <span id="text-type-ac">กระแสสลับ (AC)</span>
+                                </button>
+                                <button id="btn-type-dc" class="flex-1 py-3 px-3 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 text-slate-400 hover:text-slate-200">
+                                    <i class="fa-solid fa-circle-notch text-lg"></i> <span id="text-type-dc">กระแสตรง (DC)</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- VELOCITY / SPEED ADJUSTMENT SECTION (ควบคุมความเร็ว) -->
+                        <div class="mb-6 border-t border-slate-800/60 pt-5">
+                            <div class="flex justify-between items-center mb-3">
+                                <span id="panel-speed-label" class="text-sm font-bold text-slate-200 flex items-center gap-2">
+                                    <i class="fa-solid fa-gauge text-emerald-400"></i> <span id="text-speed-label">2. ความเร็วในการหมุนขดลวด</span>
+                                </span>
+                                <span id="speed-display-val" class="font-mono text-sm font-bold text-emerald-400 bg-emerald-400/10 px-3 py-1 rounded-lg">30 RPM</span>
+                            </div>
+
+                            <!-- Fast Presets buttons (ปุ่มกำหนดความเร็วด่วน) -->
+                            <div class="grid grid-cols-4 gap-2 mb-4">
+                                <button id="preset-speed-stop" class="bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 rounded-xl text-xs font-semibold transition">หยุดหมุน</button>
+                                <button id="preset-speed-slow" class="bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 rounded-xl text-xs font-semibold transition">หมุนช้า</button>
+                                <button id="preset-speed-med" class="bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded-xl text-xs font-semibold transition shadow-md">ปานกลาง</button>
+                                <button id="preset-speed-fast" class="bg-slate-800 hover:bg-slate-700 text-slate-300 py-2 rounded-xl text-xs font-semibold transition">หมุนเร็ว</button>
+                            </div>
+
+                            <input type="range" id="param-speed" min="0" max="100" value="30" class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-400">
+                            <div class="flex justify-between text-xs text-slate-500 mt-2">
+                                <span id="speed-zero-desc">0 RPM (ไม่หมุน)</span>
+                                <span id="speed-max-desc">100 RPM (สูงสุด)</span>
+                            </div>
+                        </div>
+
+                        <!-- ADVANCED PHYSICS QUANTITY PARAMETERS (ปรับตัวแปรฟิสิกส์เชิงลึก B และ N) -->
+                        <div class="space-y-6 border-t border-slate-800/60 pt-5 mb-8">
+                            <!-- Magnet strength (B) -->
+                            <div>
+                                <div class="flex justify-between text-sm mb-2">
+                                    <span id="panel-b-label" class="text-slate-300 font-semibold flex items-center gap-2">
+                                        <i class="fa-solid fa-magnet text-red-400"></i> <span id="text-b-label">3. ความเข้มสนามแม่เหล็ก ($B$)</span>
+                                    </span>
+                                    <span id="magnetic-val" class="font-mono text-red-400 font-semibold bg-red-400/10 px-2.5 py-0.5 rounded-lg">1.5 Tesla</span>
+                                </div>
+                                <input type="range" id="param-magnetic" min="5" max="30" value="15" class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-red-400">
+                            </div>
+
+                            <!-- Loops count (N) -->
+                            <div>
+                                <div class="flex justify-between text-sm mb-2">
+                                    <span id="panel-n-label" class="text-slate-300 font-semibold flex items-center gap-2">
+                                        <i class="fa-solid fa-scroll text-amber-400"></i> <span id="text-n-label">4. จำนวนรอบของขดลวด ($N$)</span>
+                                    </span>
+                                    <span id="turns-val" class="font-mono text-amber-400 font-semibold bg-amber-400/10 px-2.5 py-0.5 rounded-lg">2 รอบ</span>
+                                </div>
+                                <input type="range" id="param-turns" min="1" max="5" value="2" class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-400">
+                            </div>
+                        </div>
+
+                        <!-- RUN ACTION BUTTONS (ปุ่มควบคุม Play/Pause และ Manual Step) -->
+                        <div class="mt-auto pt-5 border-t border-slate-800/60 flex gap-3">
+                            <button id="btn-play-pause" class="flex-[2] bg-amber-600 hover:bg-amber-500 text-white font-bold py-3.5 px-4 rounded-xl text-sm flex items-center justify-center gap-2 transition shadow-lg shadow-amber-600/20">
+                                <i id="play-pause-icon" class="fa-solid fa-pause text-lg"></i> <span id="play-pause-text">หยุดจำลองชั่วคราว</span>
+                            </button>
+                            <button id="btn-manual-step" class="flex-[1.5] bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-3.5 px-3 rounded-xl text-sm flex items-center justify-center gap-2 transition border border-slate-600">
+                                <i class="fa-solid fa-forward-step"></i> <span id="text-manual-step">หมุนทีละขั้น (+15°)</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Angles checkpoints card (จุดสังเกตทฤษฎีตามมุมองศาต่างๆ) -->
+                    <div class="glass-panel rounded-3xl border border-slate-800 p-6 md:p-8 shadow-xl">
+                        <h4 id="observe-title" class="text-sm font-bold text-slate-100 mb-3 uppercase tracking-wider flex items-center gap-2">
+                            <i class="fa-solid fa-circle-question text-amber-400 text-lg"></i> <span id="text-observe-title">สังเกตแรงดันไฟตามมุมการหมุน</span>
+                        </h4>
+                        <p id="observe-desc" class="text-sm text-slate-400 mb-5">คลิกเพื่อหมุนลวดไปยังตำแหน่งต่างๆ ทันที และสังเกตแรงดันไฟฟ้า (V) ที่เกิดขึ้นบนจอออสซิลโลสโคป:</p>
+                        
+                        <div class="space-y-3">
+                            <button class="angle-checkpoint-btn w-full text-left bg-slate-900/80 hover:bg-slate-800 p-4 rounded-2xl border border-slate-700 hover:border-amber-500/50 transition flex items-center justify-between group" data-angle="0">
+                                <div>
+                                    <span id="angle-0-title" class="font-mono font-bold text-cyan-400 text-sm group-hover:text-cyan-300">0° / 180° / 360° (ระนาบตั้งฉาก)</span>
+                                    <p id="angle-0-desc" class="text-xs text-slate-400 mt-1.5 leading-relaxed">ลวดขนานกับแม่เหล็ก = ไม่มีการตัดผ่านเส้นแรงแม่เหล็ก แรงดันไฟฟ้าจึงเท่ากับ 0V</p>
+                                </div>
+                                <i class="fa-solid fa-chevron-right text-slate-500 ml-3"></i>
+                            </button>
+                            
+                            <button class="angle-checkpoint-btn w-full text-left bg-slate-900/80 hover:bg-slate-800 p-4 rounded-2xl border border-slate-700 hover:border-amber-500/50 transition flex items-center justify-between group" data-angle="90">
+                                <div>
+                                    <span id="angle-90-title" class="font-mono font-bold text-red-400 text-sm group-hover:text-red-300">90° (ระนาบขนาน ขวาลง ซ้ายขึ้น)</span>
+                                    <p id="angle-90-desc" class="text-xs text-slate-400 mt-1.5 leading-relaxed">ลวดตั้งฉากและตัดผ่านแม่เหล็กเต็มที่ = เกิดแรงดันไฟฟ้าสูงที่สุด (ค่าบวก)</p>
+                                </div>
+                                <i class="fa-solid fa-chevron-right text-slate-500 ml-3"></i>
+                            </button>
+
+                            <button class="angle-checkpoint-btn w-full text-left bg-slate-900/80 hover:bg-slate-800 p-4 rounded-2xl border border-slate-700 hover:border-amber-500/50 transition flex items-center justify-between group" data-angle="270">
+                                <div>
+                                    <span id="angle-270-title" class="font-mono font-bold text-amber-400 text-sm group-hover:text-amber-300">270° (ระนาบขนาน ขวาขึ้น ซ้ายลง)</span>
+                                    <p id="angle-270-desc" class="text-xs text-slate-400 mt-1.5 leading-relaxed">ลวดตัดแม่เหล็กทิศตรงข้าม = กระแสสลับจะได้ค่าติดลบสูงสุด (-30V)</p>
+                                </div>
+                                <i class="fa-solid fa-chevron-right text-slate-500 ml-3"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- Footer (ส่วนท้ายของหน้าเว็บ) -->
+    <footer class="glass-panel border-t border-slate-800 py-5 px-6 flex flex-wrap justify-between items-center gap-3 text-sm text-slate-500 shrink-0">
+        <div id="footer-text" class="font-medium">&copy; 2026 opensimlab.org | เขียนโค้ดโดยคุณ (Gemini)</div>
+        <div class="flex gap-4">
+            <span id="footer-ref-text" class="hover:text-slate-300 cursor-pointer transition"><i class="fa-solid fa-globe"></i> opensimlab.org</span>
+        </div>
+    </footer>
+
+    <!-- 
+    ======================================================================
+    JAVASCRIPT ENGINE & APPLICATION LOGIC
+    ======================================================================
+    -->
+    <script>
+        /**
+         * [STATE MANAGEMENT]
+         * Object สำหรับเก็บสถานะทุกอย่างของการจำลอง
+         */
+        let state = {
+            isPlaying: true,          // เปิด/ปิด การหมุนอัตโนมัติ
+            currentAngle: 0,          // มุมปัจจุบันของขดลวด (เรเดียน, หมุนรอบแกน Y)
+            rotationSpeed: 0.015,     // ความเร็วในการหมุนแต่ละ Frame (คำนวณจาก RPM)
+            magneticField: 1.5,       // ความเข้มสนามแม่เหล็ก (B) หน่วย Tesla
+            turns: 2,                 // จำนวนรอบขดลวด (N)
+            type: 'AC',               // ประเภทเครื่อง (AC = Slip rings, DC = Commutator)
+            graphData: [],            // Array เก็บค่าแรงดันไฟฟ้าเพื่อวาดกราฟ
+            maxHistory: 200,          // จำนวนจุดข้อมูลสูดสุดบนกราฟ 2D Canvas
+            sparkPulse: 0,            // ค่าสำหรับทำ Animation ประกายไฟที่แปรงถ่าน
+            graphGain: 85,            // อัตราขยายความสูงของกราฟคลื่น (Zoom Y)
+            lang: 'TH'                // ภาษาปัจจุบัน ('TH' หรือ 'EN')
+        };
+
+        /**
+         * [BILINGUAL DICTIONARY]
+         * ฐานข้อมูลสำหรับสลับภาษา
+         */
+        const translations = {
+            EN: {
+                title: `Electric Generator`,
+                subtitle: `Interactive physics laboratory demonstrating mechanical to electrical energy conversion.`,
+                sec1_title: `Physics Principles Made Simple`,
+                sec1_subtitle: `Understand how spinning magnets and wires power the world.`,
+                theory1_title: `1. The Heart of Electricity Generation`,
+                theory1_desc: `Michael Faraday discovered a profound secret of nature: <span class='text-white font-semibold'>"Moving a conductor wire through a magnetic field forces electrons to move, creating an electric current."</span> This 'Electromagnetic Induction' is how almost every power plant operates today.`,
+                theory2_title: `2. How Much Power is Made? (Faraday's Law)`,
+                theory2_desc: `The amount of generated voltage depends on 3 main factors: Magnetic strength ($B$), Wire Area, and Rotation Speed. Faster spinning and stronger magnets mean more power. The math is simple:`,
+                formula_header: `Faraday's Core Equations`,
+                formula_emf: `Induced Voltage (EMF):`,
+                formula_flux: `Magnetic Flux ($\\Phi_B$) cutting the area:`,
+                lenz_title: `Lenz's Law (Nature's Resistance)`,
+                lenz_desc: `Notice the minus sign ($-$). Nature always resists change. The generated electricity creates its own magnetic field to push back against our spinning force. (That's why generators become harder to spin when you connect more appliances!)`,
+                fleming_title: `Fleming's Right-Hand Rule`,
+                fleming_desc: `To find the direction of the current, use your right hand: <br>👍 <strong>Thumb</strong>: Wire movement direction ($\\vec{v}$)<br>👉 <strong>Index</strong>: Magnetic field N to S ($\\vec{B}$)<br>🖕 <strong>Middle</strong>: Resulting current flow ($\\vec{I}$)`,
+                panel_title: `Experiment Variables Control Panel`,
+                panel_type_label: `1. Select Generator Type:`,
+                btn_ac: `Alternating Current (AC)`,
+                btn_dc: `Direct Current (DC)`,
+                panel_speed_label: `2. Coil Rotation Speed`,
+                preset_stop: `Stop`,
+                preset_slow: `Slow`,
+                preset_med: `Normal`,
+                preset_fast: `Fast`,
+                speed_zero_desc: `0 RPM (No Rotation)`,
+                speed_max_desc: `100 RPM (Max Speed)`,
+                panel_b_label: `3. Magnetic Field Strength ($B$)`,
+                panel_n_label: `4. Wire Loop Turns ($N$)`,
+                turns_unit: `Turns`,
+                btn_pause: `Pause Simulation`,
+                btn_resume: `Resume Simulation`,
+                btn_manual: `Step Forward (+15°)`,
+                observe_title: `Voltage vs. Rotation Angle`,
+                observe_desc: `Click to instantly jump to specific angles and observe the generated voltage on the oscilloscope:`,
+                angle_0_title: `0° / 180° / 360° (Perpendicular Plane)`,
+                angle_0_desc: `Wire moves parallel to magnet lines = Zero flux cut. Voltage is exactly 0V.`,
+                angle_90_title: `90° (Parallel Plane, Right side down)`,
+                angle_90_desc: `Wire cuts perpendicularly at max speed = Maximum positive voltage generated.`,
+                angle_270_title: `270° (Parallel Plane, Reverse cut)`,
+                angle_270_desc: `Wire cuts in the opposite direction = Maximum negative voltage (in AC mode).`,
+                osc_title: `Live Voltage Oscilloscope (±30V Scale)`,
+                osc_gain: `Graph Zoom:`,
+                hud_title: `Real-time Physics Status`,
+                hud_emf: `Induced Voltage:`,
+                hud_rpm: `Rotation Speed:`,
+                hud_brush: `Power Output:`,
+                hud_brush_ac: `Alternating (AC)`,
+                hud_brush_dc: `Continuous (DC)`,
+                voltmeter_title: `VOLTMETER`,
+                footer: `© 2026 opensimlab.org | Coded by Gemini`,
+                footer_ref: `opensimlab.org`
+            },
+            TH: {
+                title: `Electric Generator`,
+                subtitle: `เรียนรู้ทฤษฎีการเหนี่ยวนำด้วยโมเดลฟิสิกส์และการวัดผลเสมือนจริงแบบอินเทอร์แอคทีฟ`,
+                sec1_title: `ที่มา หลักการ และทฤษฎีที่เข้าใจง่าย`,
+                sec1_subtitle: `เรียนรู้กลไกการเปลี่ยนแรงกลให้กลายเป็นพลังงานไฟฟ้าผ่านการทดลองของฟาราเดย์`,
+                theory1_title: `1. หัวใจของการผลิตกระแสไฟฟ้า`,
+                theory1_desc: `ไมเคิล ฟาราเดย์ ค้นพบความลับของธรรมชาติที่ว่า <span class='text-white font-semibold'>"เมื่อเรานำขดลวดไปเคลื่อนที่ตัดผ่านเส้นแรงแม่เหล็ก จะกระตุ้นให้เกิดแรงดันไฟฟ้าและมีกระแสไฟฟ้าไหลออกมาได้เอง"</span> นี่คือหลักการ "การเหนี่ยวนำแม่เหล็กไฟฟ้า" ซึ่งเป็นหัวใจหลักของโรงไฟฟ้าทุกแห่งบนโลกที่แปลงแรงหมุนให้กลายเป็นไฟฟ้ามาสู่บ้านเรา`,
+                theory2_title: `2. ปริมาณไฟฟ้าที่ผลิตได้ (กฎของฟาราเดย์)`,
+                theory2_desc: `ไฟฟ้าจะผลิตออกมาได้มากหรือน้อยนั้นขึ้นอยู่กับปัจจัยหลัก 3 อย่าง คือ ความแรงของแม่เหล็ก ($B$), พื้นที่ของขดลวด, และความเร็วในการหมุน หากหมุนเร็วและแม่เหล็กแรง ก็จะได้ไฟเยอะขึ้นตามสูตรด้านขวามือ:`,
+                formula_header: `สมการสำคัญของฟาราเดย์`,
+                formula_emf: `แรงเคลื่อนไฟฟ้าเหนี่ยวนำ (EMF):`,
+                formula_flux: `ฟลักซ์แม่เหล็ก ($\\Phi_B$) ที่ไหลผ่านพื้นที่หน้าตัดขดลวด:`,
+                lenz_title: `กฎของเลนซ์ (แรงต้านจากธรรมชาติ)`,
+                lenz_desc: `สังเกตเครื่องหมายลบ ($-$) ในสูตร สิ่งนี้มาจากธรรมชาติที่มักจะ "ต่อต้านการเปลี่ยนแปลง" เสมอ กระแสไฟฟ้าที่เกิดขึ้นจะสร้างสนามแม่เหล็กใหม่มาผลักต้านทานการหมุนของเรา (นี่คือเหตุผลว่าทำไม ยิ่งเราเปิดเครื่องใช้ไฟฟ้าเยอะ เครื่องปั่นไฟยิ่งฝืดและต้องใช้แรงหมุนมากขึ้น)`,
+                fleming_title: `กฎมือขวา (หาทิศทางกระแสไฟ)`,
+                fleming_desc: `เราสามารถหาทิศทางไฟได้ง่ายๆ โดยกางมือขวาให้ 3 นิ้วตั้งฉากกัน: <br>👍 <strong>นิ้วโป้ง</strong> ชี้ตามทิศการเคลื่อนที่ของลวด ($\\vec{v}$)<br>👉 <strong>นิ้วชี้</strong> ชี้ตามทิศสนามแม่เหล็กจาก N ไป S ($\\vec{B}$)<br>🖕 <strong>นิ้วกลาง</strong> จะบอกทิศทางของกระแสไฟฟ้าที่ได้ ($\\vec{I}$)`,
+                panel_title: `แผงควบคุมตัวแปรการทดลอง`,
+                panel_type_label: `1. เลือกประเภทเครื่องกำเนิดไฟฟ้า:`,
+                btn_ac: `กระแสสลับ (AC)`,
+                btn_dc: `กระแสตรง (DC)`,
+                panel_speed_label: `2. ความเร็วในการหมุนขดลวด`,
+                preset_stop: `หยุดหมุน`,
+                preset_slow: `หมุนช้า`,
+                preset_med: `ปานกลาง`,
+                preset_fast: `หมุนเร็ว`,
+                speed_zero_desc: `0 RPM (ไม่หมุน)`,
+                speed_max_desc: `100 RPM (สูงสุด)`,
+                panel_b_label: `3. ความเข้มสนามแม่เหล็ก ($B$)`,
+                panel_n_label: `4. จำนวนรอบของขดลวด ($N$)`,
+                turns_unit: `รอบ`,
+                btn_pause: `หยุดจำลองชั่วคราว`,
+                btn_resume: `เริ่มจำลองต่อ`,
+                btn_manual: `หมุนทีละขั้น (+15°)`,
+                observe_title: `สังเกตแรงดันไฟตามมุมการหมุน`,
+                observe_desc: `คลิกเพื่อหมุนลวดไปยังตำแหน่งต่างๆ ทันที และสังเกตแรงดันไฟฟ้า (V) ที่เกิดขึ้นบนจอออสซิลโลสโคป:`,
+                angle_0_title: `0° / 180° / 360° (ระนาบตั้งฉาก)`,
+                angle_0_desc: `ลวดขนานกับแม่เหล็ก = ไม่มีการตัดผ่านเส้นแรงแม่เหล็ก แรงดันไฟฟ้าจึงเท่ากับ 0V`,
+                angle_90_title: `90° (ระนาบขนาน ขวาลง ซ้ายขึ้น)`,
+                angle_90_desc: `ลวดตั้งฉากและตัดผ่านแม่เหล็กเต็มที่ = เกิดแรงดันไฟฟ้าสูงที่สุด (ค่าบวก)`,
+                angle_270_title: `270° (ระนาบขนาน ขวาขึ้น ซ้ายลง)`,
+                angle_270_desc: `ลวดตัดแม่เหล็กทิศตรงข้าม = กระแสสลับจะได้ค่าติดลบสูงสุด (-30V)`,
+                osc_title: `กราฟแสดงผลแรงดันไฟฟ้า (Oscilloscope | ±30V)`,
+                osc_gain: `ขยายกราฟ:`,
+                hud_title: `สถานะแบบเรียลไทม์`,
+                hud_emf: `แรงดันไฟฟ้าเหนี่ยวนำ:`,
+                hud_rpm: `ความเร็วการหมุน:`,
+                hud_brush: `การจ่ายไฟ:`,
+                hud_brush_ac: `สลับขั้ว (AC)`,
+                hud_brush_dc: `ทิศทางเดียว (DC)`,
+                voltmeter_title: `VOLTMETER (โวลต์มิเตอร์)`,
+                footer: `© 2026 opensimlab.org | เขียนโค้ดโดย Gemini`,
+                footer_ref: `opensimlab.org`
+            }
+        };
+
+        // Cache DOM components (ตัวแปรเชื่อมต่อกับปุ่มใน HTML)
+        const btnPlayPause = document.getElementById('btn-play-pause');
+        const playPauseIcon = document.getElementById('play-pause-icon');
+        const playPauseText = document.getElementById('play-pause-text');
+        const btnManualStep = document.getElementById('btn-manual-step');
+        const paramSpeed = document.getElementById('param-speed');
+        const speedDisplayVal = document.getElementById('speed-display-val');
+
+        // Speed presets
+        const presetStop = document.getElementById('preset-speed-stop');
+        const presetSlow = document.getElementById('preset-speed-slow');
+        const presetMed = document.getElementById('preset-speed-med');
+        const presetFast = document.getElementById('preset-speed-fast');
+
+        const paramMagnetic = document.getElementById('param-magnetic');
+        const magneticVal = document.getElementById('magnetic-val');
+        const paramTurns = document.getElementById('param-turns');
+        const turnsVal = document.getElementById('turns-val');
+
+        const btnTypeAc = document.getElementById('btn-type-ac');
+        const btnTypeDc = document.getElementById('btn-type-dc');
+        const hudEmfText = document.getElementById('hud-emf-text');
+        const hudRpmText = document.getElementById('hud-rpm-text');
+        const hudBrushPolarity = document.getElementById('hud-brush-polarity');
+
+        const paramGraphGain = document.getElementById('param-graph-gain');
+        const gainDisplay = document.getElementById('gain-display');
+
+        // Perspective change buttons
+        const btnCamIso = document.getElementById('btn-cam-iso');
+        const btnCamFront = document.getElementById('btn-cam-front');
+        const btnCamSide = document.getElementById('btn-cam-side');
+        const btnCamTop = document.getElementById('btn-cam-top');
+
+        // Language Switcher
+        const langEnBtn = document.getElementById('lang-en-btn');
+        const langThBtn = document.getElementById('lang-th-btn');
+
+        // Setup 2D Canvas for Oscilloscope (ส่วนจัดการจอวาดคลื่น 2D)
+        const oscCanvas = document.getElementById('oscilloscope');
+        const oscCtx = oscCanvas.getContext('2d');
+
+        /**
+         * [resizeOscilloscope]
+         * ปรับขนาด Canvas ให้คมชัดเมื่อจอเปลี่ยนขนาด ป้องกันภาพเบลอบนมือถือ (HiDPI)
+         */
+        function resizeOscilloscope() {
+            const rect = oscCanvas.parentElement.getBoundingClientRect();
+            oscCanvas.width = rect.width * window.devicePixelRatio;
+            oscCanvas.height = rect.height * window.devicePixelRatio;
+            oscCtx.scale(window.devicePixelRatio, window.devicePixelRatio);
+        }
+        window.addEventListener('resize', resizeOscilloscope);
+        setTimeout(resizeOscilloscope, 200);
+
+        // Three.js Scene Variables (ตัวแปรสำหรับระบบ 3 มิติ)
+        let scene, camera, renderer, orbitControls;
+        let coilGroup, ringGroupAC, ringGroupDC;
+        let connectionWiresAC = [], connectionWiresDC = [];
+        let currentParticles = [];
+        let lightBulb, bulbGlowLight;
+        let fieldLines = [];
+        let forceArrowLeft, forceArrowRight, fieldArrow;
+        let brushSparks = [];
+        let voltmeterNeedle;
+        let dialCanvas, dialTexture;
+
+        /**
+         * [init3D]
+         * ฟังก์ชันหลักสำหรับตั้งค่าฉาก 3 มิติ (Scene, Camera, Renderer, Light)
+         */
+        function init3D() {
+            const container = document.getElementById('canvas-container');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            // สร้างฉากและหมอกบางๆ
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x060913);
+            scene.fog = new THREE.FogExp2(0x060913, 0.05);
+
+            // ตั้งค่ากล้อง มุมมองเริ่มต้นคือ Isometric (เฉียง)
+            camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
+            camera.position.set(6, 4.5, 8.5);
+
+            // ตัวเรนเดอร์ภาพ (รองรับการลบรอยหยัก Antialias)
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            container.appendChild(renderer.domElement);
+
+            // ตัวควบคุมกล้องด้วยเมาส์ (OrbitControls)
+            orbitControls = new THREE.OrbitControls(camera, renderer.domElement);
+            orbitControls.enableDamping = true;
+            orbitControls.dampingFactor = 0.05;
+            orbitControls.maxPolarAngle = Math.PI / 2 + 0.1; // ห้ามมองต่ำกว่าพื้น
+            orbitControls.minDistance = 3.5;
+            orbitControls.maxDistance = 18;
+
+            // แสงสว่าง (Lights)
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
+            dirLight.position.set(8, 12, 6);
+            dirLight.castShadow = true;
+            scene.add(dirLight);
+
+            const pointLight = new THREE.PointLight(0x06b6d4, 0.5, 12);
+            pointLight.position.set(0, 2, 0);
+            scene.add(pointLight);
+
+            // กระดานตารางรองพื้น (Grid Helper)
+            const gridHelper = new THREE.GridHelper(24, 24, 0x1e293b, 0x0f172a);
+            gridHelper.position.y = -2.8;
+            scene.add(gridHelper);
+
+            // เรียกสร้างอุปกรณ์ทั้งหมด
+            createPhysicsGeneratorModel();
+
+            // รองรับหน้าจอพับเข้าออก (Responsive)
+            window.addEventListener('resize', () => {
+                const w = container.clientWidth;
+                const h = container.clientHeight;
+                camera.aspect = w / h;
+                camera.updateProjectionMatrix();
+                renderer.setSize(w, h);
+            });
+        }
+
+        /**
+         * [createPhysicsGeneratorModel]
+         * ประกอบชิ้นส่วนแม่เหล็ก ขดลวด แกนหมุน และระบบสายไฟทั้งหมด
+         */
+        function createPhysicsGeneratorModel() {
+            // ฐานไม้หรือแผ่นรองจำลอง
+            const baseGeo = new THREE.BoxGeometry(6.6, 0.15, 4.8);
+            const baseMat = new THREE.MeshStandardMaterial({ color: 0x131a26, roughness: 0.7, metalness: 0.25 });
+            const baseplate = new THREE.Mesh(baseGeo, baseMat);
+            baseplate.position.y = -2.6;
+            scene.add(baseplate);
+
+            // --- 1. แม่เหล็กถาวร N และ S (วางตามแนวแกน X) ---
+            const magnetNGeo = new THREE.BoxGeometry(1.8, 3.2, 2.8);
+            const magnetSGeo = new THREE.BoxGeometry(1.8, 3.2, 2.8);
+            
+            const magnetNMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.2, metalness: 0.8, emissive: 0x5c0e0e });
+            const magnetSMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.2, metalness: 0.8, emissive: 0x0e205c });
+
+            const magnetN = new THREE.Mesh(magnetNGeo, magnetNMat);
+            magnetN.position.set(-3.5, 0.2, 0); // ฝั่งซ้าย (สีแดง)
+            scene.add(magnetN);
+
+            const magnetS = new THREE.Mesh(magnetSGeo, magnetSMat);
+            magnetS.position.set(3.5, 0.2, 0); // ฝั่งขวา (สีน้ำเงิน)
+            scene.add(magnetS);
+
+            // วาดตัวหนังสือ N และ S แปะหน้าแม่เหล็ก
+            createMagnetLabels(magnetN, "N");
+            createMagnetLabels(magnetS, "S");
+
+            // --- 2. แกนหมุนหลักแนวตั้ง (Y-AXIS) ---
+            const shaftGeo = new THREE.CylinderGeometry(0.08, 0.08, 5.0, 24);
+            const shaftMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.9, roughness: 0.1 });
+            const shaft = new THREE.Mesh(shaftGeo, shaftMat);
+            shaft.position.set(0, 0.1, 0);
+            scene.add(shaft);
+
+            // --- 3. สร้างขดลวดทองแดง (Coil Group) ---
+            coilGroup = new THREE.Group();
+            scene.add(coilGroup);
+
+            const halfW = 1.1; // ความกว้างแกน Z
+            const halfH = 1.2; // ความยาวแกน Y
+            
+            // วาดเส้นทางขดลวดสี่เหลี่ยม
+            const wirePath = new THREE.CurvePath();
+            const points = [
+                new THREE.Vector3(0, -halfH, -halfW),
+                new THREE.Vector3(0, halfH, -halfW),
+                new THREE.Vector3(0, halfH, halfW),
+                new THREE.Vector3(0, -halfH, halfW),
+                new THREE.Vector3(0, -halfH, -halfW)
+            ];
+            const path = new THREE.CatmullRomCurve3(points, true, 'catmullrom', 0);
+            const tubeGeo = new THREE.TubeGeometry(path, 64, 0.07, 8, true);
+            const wireMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.95, roughness: 0.1 });
+            const coilWire = new THREE.Mesh(tubeGeo, wireMat);
+            coilGroup.add(coilWire);
+
+            // แกนยึดขดลวดเข้ากับแกนหมุน
+            const rodGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.1, 12);
+            const rod1 = new THREE.Mesh(rodGeo, shaftMat);
+            rod1.rotation.x = Math.PI / 2;
+            rod1.position.set(0, 0.5, 0);
+            coilGroup.add(rod1);
+
+            const rod2 = new THREE.Mesh(rodGeo, shaftMat);
+            rod2.rotation.x = Math.PI / 2;
+            rod2.position.set(0, -0.5, 0);
+            coilGroup.add(rod2);
+
+            // --- 4. เม็ดประจุไฟฟ้าเรืองแสงวิ่งบนขดลวด (Charge Flow Carriers) ---
+            const carrierGeo = new THREE.SphereGeometry(0.05, 8, 8);
+            const carrierMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+            for (let i = 0; i < 16; i++) {
+                const carrier = new THREE.Mesh(carrierGeo, carrierMat);
+                coilGroup.add(carrier);
+                currentParticles.push({
+                    mesh: carrier,
+                    offset: i / 16 // ระยะการวิ่งเริ่มต้น
+                });
+            }
+
+            // --- 5. วาดลูกศรเวกเตอร์ทิศทาง ---
+            // ลูกศรสนามแม่เหล็กจาก N ไป S
+            fieldArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1.8, 1.7, 0), 3.6, 0x10b981, 0.3, 0.18);
+            scene.add(fieldArrow);
+
+            // ลูกศรความเร็วของลวดด้านซ้ายและขวา
+            forceArrowLeft = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, halfW), 0.7, 0xf59e0b, 0.18, 0.1);
+            forceArrowRight = new THREE.ArrowHelper(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, -halfW), 0.7, 0xf59e0b, 0.18, 0.1);
+            coilGroup.add(forceArrowLeft);
+            coilGroup.add(forceArrowRight);
+
+            // สร้างตารางเส้นสนามแม่เหล็กจำลอง
+            createMagneticFieldGrid();
+
+            // --- 6. สร้างระบบวงแหวนและแปรงถ่านสมจริง (Slip-rings & Commutator) ---
+            ringGroupAC = new THREE.Group();
+            ringGroupDC = new THREE.Group();
+            scene.add(ringGroupAC);
+            scene.add(ringGroupDC);
+            createRingsAndBrushesSystem(halfW, halfH);
+
+            // --- 7. ลากสายไฟวงจรภายนอกและต่อหลอดไฟ ---
+            buildExternalCircuits();
+
+            // --- 8. สร้างหน้าปัดโวลต์มิเตอร์ 3 มิติ ---
+            create3DVoltmeter();
+        }
+
+        /**
+         * [createRingsAndBrushesSystem]
+         * วาดวงแหวนสัมผัส (AC) และ วงแหวนผ่าซีก (DC) รวมถึงแปรงถ่าน (Brushes)
+         */
+        function createRingsAndBrushesSystem(halfW, halfH) {
+            const ringColorMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.9, roughness: 0.1 });
+            const brushColorMat = new THREE.MeshStandardMaterial({ color: 0x27272a, metalness: 0.1, roughness: 0.85 });
+            const insulationMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.9 });
+
+            // เสายึดแปรงถ่านซ้าย-ขวา
+            const standGeo = new THREE.CylinderGeometry(0.04, 0.04, 1.6, 12);
+            const standMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, metalness: 0.7, roughness: 0.3 });
+            
+            const brushPostLeft = new THREE.Mesh(standGeo, standMat);
+            brushPostLeft.position.set(0.6, -2.1, 0);
+            scene.add(brushPostLeft);
+
+            const brushPostRight = new THREE.Mesh(standGeo, standMat);
+            brushPostRight.position.set(-0.6, -2.1, 0);
+            scene.add(brushPostRight);
+
+            // =============== [โหมด AC: วงแหวน 2 วง] ===============
+            const sleeveAC = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.9, 16), insulationMat);
+            sleeveAC.position.set(0, -1.3, 0);
+            ringGroupAC.add(sleeveAC);
+
+            const ringAC1 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.16, 24, 1, false), ringColorMat);
+            ringAC1.position.set(0, -1.1, 0);
+            ringGroupAC.add(ringAC1);
+
+            const ringAC2 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.16, 24, 1, false), ringColorMat);
+            ringAC2.position.set(0, -1.5, 0);
+            ringGroupAC.add(ringAC2);
+
+            // ต่อสายไฟจากลวดเข้าวงแหวน AC (วงบนและวงล่าง)
+            const leadWireAC1 = new THREE.Line(new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, -halfH, halfW), new THREE.Vector3(0, -1.1, 0.24)
+            ]), new THREE.LineBasicMaterial({ color: 0xd97706, linewidth: 2 }));
+            coilGroup.add(leadWireAC1);
+            connectionWiresAC.push(leadWireAC1);
+
+            const leadWireAC2 = new THREE.Line(new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, -halfH, -halfW), new THREE.Vector3(0, -1.0, -0.16), new THREE.Vector3(0, -1.5, -0.24)
+            ]), new THREE.LineBasicMaterial({ color: 0xd97706, linewidth: 2 }));
+            coilGroup.add(leadWireAC2);
+            connectionWiresAC.push(leadWireAC2);
+
+            // แปรงสัมผัสและสปริงดันโหมด AC
+            const brushAC1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.12), brushColorMat);
+            brushAC1.position.set(0.24, -1.1, 0);
+            ringGroupAC.add(brushAC1);
+
+            const brushAC2 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.12), brushColorMat);
+            brushAC2.position.set(-0.24, -1.5, 0);
+            ringGroupAC.add(brushAC2);
+
+            const springAC1 = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.36), standMat);
+            springAC1.rotation.z = Math.PI / 2; springAC1.position.set(0.42, -1.1, 0);
+            ringGroupAC.add(springAC1);
+
+            const springAC2 = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.36), standMat);
+            springAC2.rotation.z = Math.PI / 2; springAC2.position.set(-0.42, -1.5, 0);
+            ringGroupAC.add(springAC2);
+
+            // =============== [โหมด DC: วงแหวนผ่าซีก 1 วง] ===============
+            const splitSpindle = new THREE.Group();
+            splitSpindle.position.set(0, -1.3, 0);
+
+            const sleeveDC = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.45, 16), insulationMat);
+            splitSpindle.add(sleeveDC);
+
+            // สร้างครึ่งวงแหวนซีกที่ 1 และ 2 โดยเว้นช่องว่าง
+            const commutatorHalf1 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.4, 32, 1, true, -Math.PI/2 + 0.08, Math.PI - 0.16), ringColorMat);
+            splitSpindle.add(commutatorHalf1);
+
+            const commutatorHalf2 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.4, 32, 1, true, Math.PI/2 + 0.08, Math.PI - 0.16), ringColorMat);
+            splitSpindle.add(commutatorHalf2);
+
+            ringGroupDC.add(splitSpindle);
+            ringGroupDC.userData.spindle = splitSpindle; // อ้างอิงสำหรับสั่งหมุนพร้อมขดลวด
+
+            // ต่อสายไฟจากขดลวดเข้าครึ่งซีก
+            const leadWireDC1 = new THREE.Line(new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, -halfH, halfW), new THREE.Vector3(0, -1.3, 0.24)
+            ]), new THREE.LineBasicMaterial({ color: 0xd97706, linewidth: 2 }));
+            coilGroup.add(leadWireDC1);
+            connectionWiresDC.push(leadWireDC1);
+
+            const leadWireDC2 = new THREE.Line(new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(0, -halfH, -halfW), new THREE.Vector3(0, -1.3, -0.24)
+            ]), new THREE.LineBasicMaterial({ color: 0xd97706, linewidth: 2 }));
+            coilGroup.add(leadWireDC2);
+            connectionWiresDC.push(leadWireDC2);
+
+            // แปรงสัมผัสโหมด DC แตะวงแหวนผ่าซีกในระดับเดียวกัน
+            const brushDC1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.12), brushColorMat);
+            brushDC1.position.set(0.24, -1.3, 0);
+            ringGroupDC.add(brushDC1);
+
+            const brushDC2 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.12), brushColorMat);
+            brushDC2.position.set(-0.24, -1.3, 0);
+            ringGroupDC.add(brushDC2);
+
+            const springDC1 = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.36), standMat);
+            springDC1.rotation.z = Math.PI / 2; springDC1.position.set(0.42, -1.3, 0);
+            ringGroupDC.add(springDC1);
+
+            const springDC2 = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.36), standMat);
+            springDC2.rotation.z = Math.PI / 2; springDC2.position.set(-0.42, -1.3, 0);
+            ringGroupDC.add(springDC2);
+
+            // --- เอฟเฟกต์ประกายไฟสปาร์กจุดสัมผัสวงแหวน ---
+            const sparkGeo = new THREE.SphereGeometry(0.06, 8, 8);
+            const sparkMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0 });
+
+            // ไฟ AC
+            const acSpark1 = new THREE.Mesh(sparkGeo, sparkMat.clone()); acSpark1.position.set(0.24, -1.1, 0);
+            const acSpark2 = new THREE.Mesh(sparkGeo, sparkMat.clone()); acSpark2.position.set(-0.24, -1.5, 0);
+            ringGroupAC.add(acSpark1); ringGroupAC.add(acSpark2);
+            brushSparks.push(acSpark1, acSpark2);
+
+            // ไฟ DC
+            const dcSpark1 = new THREE.Mesh(sparkGeo, sparkMat.clone()); dcSpark1.position.set(0.24, -1.3, 0);
+            const dcSpark2 = new THREE.Mesh(sparkGeo, sparkMat.clone()); dcSpark2.position.set(-0.24, -1.3, 0);
+            ringGroupDC.add(dcSpark1); ringGroupDC.add(dcSpark2);
+            brushSparks.push(dcSpark1, dcSpark2);
+
+            updateGeneratorTypeView();
+        }
+
+        /**
+         * [createMagnetLabels] วาดตัวอักษร N, S แปะแม่เหล็ก
+         */
+        function createMagnetLabels(parent, text) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128; canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = text === "N" ? '#ef4444' : '#3b82f6';
+            ctx.fillRect(0, 0, 128, 128);
+            ctx.font = 'bold 90px Sarabun, sans-serif';
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(text, 64, 64);
+            const texture = new THREE.CanvasTexture(canvas);
+            const label = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }));
+            label.position.set(0, 0, 1.41);
+            parent.add(label);
+        }
+
+        /**
+         * [createMagneticFieldGrid] สร้างเส้นประสีเขียวเป็นสนามแม่เหล็ก (B)
+         */
+        function createMagneticFieldGrid() {
+            const lineCount = 8;
+            const dashedMat = new THREE.LineDashedMaterial({ color: 0x10b981, dashSize: 0.16, gapSize: 0.12, opacity: 0.45, transparent: true });
+            for (let i = 0; i < lineCount; i++) {
+                const y = -1.1 + (i % 4) * 0.7;
+                const z = (i < 4) ? -0.7 : 0.7;
+                const pt = [new THREE.Vector3(-2.5, y, z), new THREE.Vector3(2.5, y, z)];
+                const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pt), dashedMat);
+                line.computeLineDistances();
+                scene.add(line);
+                fieldLines.push(line);
+            }
+        }
+
+        /**
+         * [buildExternalCircuits] เดินสายไฟลากไปหาโวลต์มิเตอร์และหลอดไฟ
+         */
+        function buildExternalCircuits() {
+            const wireMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+            // ลากสายซ้ายและขวาไปยังโวลต์มิเตอร์
+            const pathLeft = new THREE.CatmullRomCurve3([ new THREE.Vector3(0.6, -2.1, 0), new THREE.Vector3(0.6, -2.5, 0.4), new THREE.Vector3(-0.4, -2.5, 0.8), new THREE.Vector3(-1.1, -2.5, 1.6), new THREE.Vector3(-1.1, -2.4, 2.3) ]);
+            scene.add(new THREE.Mesh(new THREE.TubeGeometry(pathLeft, 48, 0.035, 8), wireMat));
+
+            const pathRight = new THREE.CatmullRomCurve3([ new THREE.Vector3(-0.6, -2.1, 0), new THREE.Vector3(-0.6, -2.5, 0.4), new THREE.Vector3(-1.3, -2.5, 0.8), new THREE.Vector3(-1.7, -2.5, 1.6), new THREE.Vector3(-1.7, -2.4, 2.3) ]);
+            scene.add(new THREE.Mesh(new THREE.TubeGeometry(pathRight, 48, 0.035, 8), wireMat));
+
+            // ต่อสายออกไปยังหลอดไฟ
+            const pathBulb1 = new THREE.CatmullRomCurve3([ new THREE.Vector3(-1.1, -2.4, 2.5), new THREE.Vector3(-0.5, -2.5, 2.8), new THREE.Vector3(0.5, -2.5, 2.8), new THREE.Vector3(1.3, -2.5, 2.4), new THREE.Vector3(1.3, -2.4, 2.3) ]);
+            scene.add(new THREE.Mesh(new THREE.TubeGeometry(pathBulb1, 32, 0.03, 6), wireMat));
+
+            const pathBulb2 = new THREE.CatmullRomCurve3([ new THREE.Vector3(-1.7, -2.4, 2.5), new THREE.Vector3(-0.5, -2.5, 3.1), new THREE.Vector3(0.5, -2.5, 3.1), new THREE.Vector3(1.7, -2.5, 2.4), new THREE.Vector3(1.7, -2.4, 2.3) ]);
+            scene.add(new THREE.Mesh(new THREE.TubeGeometry(pathBulb2, 32, 0.03, 6), wireMat));
+
+            // สร้างหลอดไฟ (Light Bulb) ทางขวามือ
+            const bulbGroup = new THREE.Group();
+            bulbGroup.position.set(1.5, -2.2, 2.3);
+
+            const socket = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.3, 16), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8 }));
+            bulbGroup.add(socket);
+
+            lightBulb = new THREE.Mesh(new THREE.SphereGeometry(0.35, 32, 32), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, roughness: 0.1, metalness: 0.1, emissive: 0xf59e0b, emissiveIntensity: 0 }));
+            lightBulb.position.y = 0.42;
+            bulbGroup.add(lightBulb);
+
+            const filament = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.015, 6, 12, Math.PI), new THREE.MeshBasicMaterial({ color: 0xffedd5 }));
+            filament.position.y = 0.32; filament.rotation.x = Math.PI / 2;
+            bulbGroup.add(filament);
+
+            bulbGlowLight = new THREE.PointLight(0xf59e0b, 0, 5);
+            bulbGlowLight.position.set(0, 0.42, 0);
+            bulbGroup.add(bulbGlowLight);
+
+            scene.add(bulbGroup);
+        }
+
+        /**
+         * [drawVoltmeterCanvas] วาดหน้าปัด 30V สดลงบนพื้นผิวโวลต์มิเตอร์ (รองรับภาษา)
+         */
+        function drawVoltmeterCanvas(lang) {
+            if (!dialCanvas) {
+                dialCanvas = document.createElement('canvas');
+                dialCanvas.width = 256; dialCanvas.height = 128;
+            }
+            const dCtx = dialCanvas.getContext('2d');
+            dCtx.fillStyle = '#f1f5f9'; dCtx.fillRect(0, 0, 256, 128);
+            
+            dCtx.strokeStyle = '#475569'; dCtx.lineWidth = 3;
+            dCtx.beginPath(); dCtx.arc(128, 115, 80, Math.PI, 2 * Math.PI); dCtx.stroke();
+
+            dCtx.font = 'bold 16px Sarabun, sans-serif';
+            dCtx.fillStyle = '#ef4444'; dCtx.textAlign = 'center'; dCtx.fillText('-30V', 35, 65);
+            dCtx.fillStyle = '#475569'; dCtx.fillText('0V', 128, 30);
+            dCtx.fillStyle = '#10b981'; dCtx.fillText('+30V', 221, 65);
+            
+            dCtx.font = 'bold 12px Sarabun, sans-serif';
+            dCtx.fillStyle = '#64748b';
+            dCtx.fillText(translations[lang].voltmeter_title, 128, 105);
+
+            if (dialTexture) dialTexture.needsUpdate = true;
+        }
+
+        function create3DVoltmeter() {
+            const voltGroup = new THREE.Group();
+            voltGroup.position.set(-1.4, -2.4, 2.3); // วางไว้ซ้ายมือสุด
+
+            const caseBody = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.4, 1.2), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.5, metalness: 0.3 }));
+            voltGroup.add(caseBody);
+
+            const dialBack = new THREE.Group();
+            dialBack.position.set(0, 0.2, 0); dialBack.rotation.x = -Math.PI / 6; // แหงนหน้าปัดขึ้น
+
+            const plate = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.8, 0.04), new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.5 }));
+            dialBack.add(plate);
+
+            drawVoltmeterCanvas(state.lang);
+            dialTexture = new THREE.CanvasTexture(dialCanvas);
+            const face = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 0.76), new THREE.MeshBasicMaterial({ map: dialTexture }));
+            face.position.z = 0.022;
+            dialBack.add(face);
+
+            // เข็มมิเตอร์ชี้ค่าแรงดัน
+            const needleGroup = new THREE.Group();
+            needleGroup.position.set(0, -0.32, 0.03);
+            const needleMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.55, 8), new THREE.MeshBasicMaterial({ color: 0xd97706 }));
+            needleMesh.position.y = 0.27;
+            needleGroup.add(needleMesh);
+            dialBack.add(needleGroup);
+            voltmeterNeedle = needleGroup;
+
+            voltGroup.add(dialBack);
+
+            // ขั้วบวก/ลบ
+            voltGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.16, 12), new THREE.MeshStandardMaterial({ color: 0xef4444 })).translateX(0.3).translateY(0.1));
+            voltGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.16, 12), new THREE.MeshStandardMaterial({ color: 0x0f172a })).translateX(-0.3).translateY(0.1));
+
+            scene.add(voltGroup);
+        }
+
+        /**
+         * [updateGeneratorTypeView] 
+         * สลับการซ่อน/แสดง อุปกรณ์ระหว่างระบบไฟฟ้ากระแสสลับ (AC) และไฟฟ้ากระแสตรง (DC)
+         */
+        function updateGeneratorTypeView() {
+            const lang = state.lang;
+            if (state.type === 'AC') {
+                ringGroupAC.visible = true; ringGroupDC.visible = false;
+                connectionWiresAC.forEach(w => w.visible = true); connectionWiresDC.forEach(w => w.visible = false);
+
+                btnTypeAc.className = "flex-1 py-3 px-3 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-md";
+                btnTypeDc.className = "flex-1 py-3 px-3 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 text-slate-400 hover:text-slate-200";
+                
+                hudBrushPolarity.innerText = translations[lang].hud_brush_ac;
+                hudBrushPolarity.className = "font-mono font-bold text-amber-500 text-[11px]";
+            } else {
+                ringGroupAC.visible = false; ringGroupDC.visible = true;
+                connectionWiresAC.forEach(w => w.visible = false); connectionWiresDC.forEach(w => w.visible = true);
+
+                btnTypeDc.className = "flex-1 py-3 px-3 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 bg-gradient-to-r from-orange-600 to-amber-600 text-white shadow-md";
+                btnTypeAc.className = "flex-1 py-3 px-3 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 text-slate-400 hover:text-slate-200";
+
+                hudBrushPolarity.innerText = translations[lang].hud_brush_dc;
+                hudBrushPolarity.className = "font-mono font-bold text-emerald-400 text-[11px]";
+            }
+        }
+
+        /**
+         * [calculatePhysicalEMF]
+         * สมการฟิสิกส์คำนวณแรงเคลื่อนไฟฟ้า (EMF) สเกลสูงสุดที่ 30V
+         * EMF = N * B * Area * omega * sin(angle)
+         */
+        function calculatePhysicalEMF(angle) {
+            const B = state.magneticField;         // สนามแม่เหล็ก (0.5 - 3.0 T)
+            const N = state.turns;                 // จำนวนรอบขดลวด (1 - 5)
+            const rpm = parseInt(paramSpeed.value); // ความเร็วหมุน (0 - 100)
+            
+            // จูนแฟกเตอร์พื้นที่และความถี่ให้ดันสเกลพอดี 30V สูงสุดที่ N=5, B=3, RPM=100
+            const maxFactor = 0.02; 
+            const peakEMF = N * B * rpm * maxFactor;
+            
+            // ถ้าเป็น AC จะสร้างคลื่น Sine ปกติ, ถ้าเป็น DC วงแหวนผ่าซีกจะกลับขั้วอัตโนมัติ (Absolute)
+            const acVoltage = peakEMF * Math.sin(angle);
+            return (state.type === 'AC') ? acVoltage : Math.abs(acVoltage);
+        }
+
+        /**
+         * [drawOscilloscope] วาดกราฟ 2D แสดงคลื่นแรงดันไฟฟ้าตามประวัติแรงดัน (History)
+         */
+        function drawOscilloscope(voltage) {
+            const width = oscCanvas.width / window.devicePixelRatio;
+            const height = oscCanvas.height / window.devicePixelRatio;
+            oscCtx.clearRect(0, 0, width, height);
+            const leftMargin = 55;
+
+            // วาดตาราง Grid พื้นหลัง
+            oscCtx.strokeStyle = 'rgba(30, 41, 59, 0.4)'; oscCtx.lineWidth = 1;
+            for (let x = leftMargin; x < width; x += 45) { oscCtx.beginPath(); oscCtx.moveTo(x, 0); oscCtx.lineTo(x, height); oscCtx.stroke(); }
+            for (let y = 15; y < height; y += 25) { oscCtx.beginPath(); oscCtx.moveTo(leftMargin, y); oscCtx.lineTo(width, y); oscCtx.stroke(); }
+
+            // เส้นศูนย์กลาง Zero Y (แกน 0V)
+            const zeroY = height / 2;
+            oscCtx.strokeStyle = 'rgba(71, 85, 105, 0.7)'; oscCtx.lineWidth = 1.5;
+            oscCtx.beginPath(); oscCtx.moveTo(leftMargin, zeroY); oscCtx.lineTo(width, zeroY); oscCtx.stroke();
+
+            // ตัวเลขแกน Y ด้านซ้ายมือ (±30V)
+            oscCtx.fillStyle = '#94a3b8'; oscCtx.font = '11px Inter, Sarabun, sans-serif';
+            oscCtx.textAlign = 'right'; oscCtx.textBaseline = 'middle';
+            const tickValues = [30, 15, 0, -15, -30];
+            tickValues.forEach(val => {
+                const yPos = zeroY - (val * state.graphGain / 30);
+                if (yPos >= 5 && yPos <= height - 5) {
+                    oscCtx.strokeStyle = 'rgba(148, 163, 184, 0.6)';
+                    oscCtx.beginPath(); oscCtx.moveTo(leftMargin - 4, yPos); oscCtx.lineTo(leftMargin, yPos); oscCtx.stroke();
+                    oscCtx.fillText(`${val > 0 ? '+' : ''}${val} V`, leftMargin - 8, yPos);
+                }
+            });
+
+            // วาดเส้นประวัติกราฟ (Signal Wave)
+            if (state.isPlaying || state.graphData.length === 0) {
+                state.graphData.push(voltage);
+                if (state.graphData.length > state.maxHistory) state.graphData.shift();
+            }
+            if (state.graphData.length < 2) return;
+
+            oscCtx.strokeStyle = state.type === 'AC' ? '#22d3ee' : '#fb923c';
+            oscCtx.lineWidth = 3.5;
+            oscCtx.shadowBlur = 8;
+            oscCtx.shadowColor = state.type === 'AC' ? 'rgba(34, 211, 238, 0.5)' : 'rgba(251, 146, 60, 0.5)';
+            oscCtx.beginPath();
+
+            const stepX = (width - leftMargin) / state.maxHistory;
+            for (let i = 0; i < state.graphData.length; i++) {
+                const x = leftMargin + i * stepX;
+                const y = zeroY - (state.graphData[i] * state.graphGain / 30);
+                if (i === 0) oscCtx.moveTo(x, y); else oscCtx.lineTo(x, y);
+            }
+            oscCtx.stroke();
+            oscCtx.shadowBlur = 0;
+
+            // วาดจุดปลายยอดคลื่นล่าสุด (Head Dot)
+            const headX = leftMargin + (state.graphData.length - 1) * stepX;
+            const headY = zeroY - (voltage * state.graphGain / 30);
+            oscCtx.fillStyle = '#f43f5e';
+            oscCtx.beginPath(); oscCtx.arc(headX, headY, 5, 0, Math.PI * 2); oscCtx.fill();
+        }
+
+        /**
+         * [animate] Animation Loop (รันซ้ำ 60 FPS ตามความเร็วหน้าจอ)
+         */
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (state.isPlaying) {
+                state.currentAngle += state.rotationSpeed;
+                if (state.currentAngle > Math.PI * 2) state.currentAngle -= Math.PI * 2;
+            }
+
+            const angle = state.currentAngle;
+            coilGroup.rotation.y = angle; // หมุนขดลวด
+            if (state.type === 'DC' && ringGroupDC.userData.spindle) ringGroupDC.userData.spindle.rotation.y = angle; // หมุนซีกวงแหวนตาม
+
+            const inducedEMF = calculatePhysicalEMF(angle);
+            const rawEMFAbs = Math.abs(inducedEMF);
+
+            // อัปเดตตัวหนังสือ HUD และเข็มโวลต์มิเตอร์
+            hudEmfText.innerText = `${inducedEMF.toFixed(2)} V`;
+            if (voltmeterNeedle) voltmeterNeedle.rotation.z = -(Math.max(-30, Math.min(30, inducedEMF)) / 30) * 0.95;
+
+            // ความสว่างหลอดไฟตามแรงดันตกคร่อม
+            const bulbIntensity = Math.min(2.5, rawEMFAbs / 6.0);
+            lightBulb.material.emissiveIntensity = bulbIntensity;
+            bulbGlowLight.intensity = bulbIntensity * 2.5;
+
+            // เอฟเฟกต์ประจุสปาร์กจุดสัมผัสวงแหวน
+            state.sparkPulse += 0.12;
+            const sparkSize = (rawEMFAbs / 18) * (1.0 + 0.3 * Math.sin(state.sparkPulse));
+            brushSparks.forEach(spark => {
+                if (state.isPlaying && rawEMFAbs > 0.5) {
+                    spark.material.opacity = 0.75 + 0.25 * Math.sin(state.sparkPulse);
+                    spark.scale.setScalar(0.45 + sparkSize);
+                } else {
+                    spark.material.opacity = 0; spark.scale.setScalar(0.1);
+                }
+            });
+
+            // อนิเมชันกระแสไหลบนลวดเหนี่ยวนำ
+            let flowDir = Math.sin(angle) >= 0 ? 1 : -1;
+            if (state.type === 'DC') flowDir = 1;
+
+            const velocityFactor = (rawEMFAbs / 24) * 0.012 * flowDir;
+            currentParticles.forEach(p => {
+                if (state.isPlaying) {
+                    p.offset += velocityFactor;
+                    if (p.offset > 1) p.offset -= 1;
+                    if (p.offset < 0) p.offset += 1;
+                }
+                const t = p.offset;
+                let y = 0, z = 0;
+                // คำนวณขอบลวดเพื่อเลื่อนประจุไฟ
+                if (t < 0.25)      { y = -1.2 + (2.4) * (t/0.25); z = -1.1; } 
+                else if (t < 0.5)  { y = 1.2; z = -1.1 + (2.2) * ((t-0.25)/0.25); } 
+                else if (t < 0.75) { y = 1.2 - (2.4) * ((t-0.5)/0.25); z = 1.1; } 
+                else               { y = -1.2; z = 1.1 - (2.2) * ((t-0.75)/0.25); }
+
+                p.mesh.position.set(0, y, z);
+                p.mesh.material.opacity = Math.max(0.2, Math.min(1.0, rawEMFAbs / 6.0));
+            });
+
+            // ขยับเส้นแม่เหล็ก
+            fieldLines.forEach(l => l.material.dashOffset -= 0.015);
+
+            orbitControls.update();
+            drawOscilloscope(inducedEMF); // พล็อตจุดใหม่ในกราฟ
+            renderer.render(scene, camera);
+        }
+
+        // ==========================================
+        // ระบบ MathJax Safe Loader (แก้ปัญหา Google Sites โหลดไม่ทัน)
+        // ==========================================
+        let mathJaxRetries = 0;
+        function renderMath() {
+            if (typeof MathJax !== 'undefined' && MathJax.typesetPromise) {
+                MathJax.typesetPromise().catch((err) => console.log(err.message));
+            } else if (mathJaxRetries < 50) { 
+                mathJaxRetries++;
+                setTimeout(renderMath, 200);
+            }
+        }
+
+        /**
+         * [applyLanguage] ฟังก์ชันดึง Text จาก Dict มายัดลง HTML และเรนเดอร์สมการ
+         */
+        function applyLanguage() {
+            const lang = state.lang;
+            const dict = translations[lang];
+
+            document.getElementById('header-title').innerText = dict.title;
+            document.getElementById('header-subtitle').innerText = dict.subtitle;
+            document.getElementById('sec1-title').innerText = dict.sec1_title;
+            document.getElementById('sec1-subtitle').innerText = dict.sec1_subtitle;
+            document.getElementById('theory1-title').innerText = dict.theory1_title;
+            document.getElementById('theory1-desc').innerHTML = dict.theory1_desc;
+            document.getElementById('theory2-title').innerText = dict.theory2_title;
+            document.getElementById('theory2-desc').innerHTML = dict.theory2_desc;
+
+            // อัปเดตสมการ (เปลี่ยนจากการใช้ String.raw มาเป็นการใช้แบ็กสแลชสองตัว (\\) ใน dict แล้ว)
+            document.getElementById('formula-emf').innerHTML = `<p class="text-slate-400 text-sm mb-3">${dict.formula_emf}</p><div class="text-2xl text-cyan-300 font-mono my-2">$$\\varepsilon = -N \\frac{\\Delta \\Phi_B}{\\Delta t}$$</div>`;
+            document.getElementById('formula-flux').innerHTML = `<p class="text-slate-400 text-sm mb-3">${dict.formula_flux}</p><div class="text-xl text-emerald-300 font-mono my-2">$$\\Phi_B = \\vec{B} \\cdot \\vec{A} = B A \\cos(\\theta)$$</div>`;
+
+            document.getElementById('lenz-title').innerHTML = `<i class="fa-solid fa-compass"></i> ` + dict.lenz_title;
+            document.getElementById('lenz-desc').innerHTML = dict.lenz_desc;
+            document.getElementById('fleming-title').innerHTML = `<i class="fa-solid fa-hand"></i> ` + dict.fleming_title;
+            document.getElementById('fleming-desc').innerHTML = dict.fleming_desc;
+
+            document.getElementById('panel-title').innerHTML = `<i class="fa-solid fa-sliders text-amber-500 text-lg"></i> ` + dict.panel_title;
+            document.getElementById('panel-type-label').innerText = dict.panel_type_label;
+            document.getElementById('text-type-ac').innerText = dict.btn_ac;
+            document.getElementById('text-type-dc').innerText = dict.btn_dc;
+            document.getElementById('text-speed-label').innerText = dict.panel_speed_label;
+            document.getElementById('preset-speed-stop').innerText = dict.preset_stop;
+            document.getElementById('preset-speed-slow').innerText = dict.preset_slow;
+            document.getElementById('preset-speed-med').innerText = dict.preset_med;
+            document.getElementById('preset-speed-fast').innerText = dict.preset_fast;
+            document.getElementById('speed-zero-desc').innerText = dict.speed_zero_desc;
+            document.getElementById('speed-max-desc').innerText = dict.speed_max_desc;
+            document.getElementById('text-b-label').innerText = dict.panel_b_label;
+            document.getElementById('text-n-label').innerText = dict.panel_n_label;
+            document.getElementById('text-manual-step').innerText = dict.btn_manual;
+
+            document.getElementById('text-observe-title').innerText = dict.observe_title;
+            document.getElementById('observe-desc').innerText = dict.observe_desc;
+            document.getElementById('angle-0-title').innerText = dict.angle_0_title;
+            document.getElementById('angle-0-desc').innerText = dict.angle_0_desc;
+            document.getElementById('angle-90-title').innerText = dict.angle_90_title;
+            document.getElementById('angle-90-desc').innerText = dict.angle_90_desc;
+            document.getElementById('angle-270-title').innerText = dict.angle_270_title;
+            document.getElementById('angle-270-desc').innerText = dict.angle_270_desc;
+
+            document.getElementById('text-osc-title').innerText = dict.osc_title;
+            document.getElementById('text-osc-gain').innerText = dict.osc_gain;
+            document.getElementById('text-hud-title').innerText = dict.hud_title;
+            document.getElementById('hud-emf-label').innerText = dict.hud_emf;
+            document.getElementById('hud-rpm-label').innerText = dict.hud_rpm;
+            document.getElementById('hud-brush-label').innerText = dict.hud_brush;
+
+            document.getElementById('footer-text').innerHTML = dict.footer;
+            document.getElementById('footer-ref-text').innerHTML = `<i class="fa-solid fa-globe"></i> ` + dict.footer_ref;
+
+            // Trigger MathJax parsing พร้อมระบบป้องกันโหลดไม่ทัน
+            mathJaxRetries = 0; // รีเซ็ตการนับ
+            renderMath();
+
+            // Sync สเกลต่างๆ ให้เป็นภาษาปัจจุบัน
+            updateTurnsDisplay(state.turns);
+            updateSpeedValue(parseInt(paramSpeed.value));
+            updatePlayPauseUI();
+            updateGeneratorTypeView();
+            updateLangButtons();
+            drawVoltmeterCanvas(lang);
+        }
+
+        // --- Event Listeners ควบคุม UI ---
+
+        function updateLangButtons() {
+            const actCls = "px-4 py-2 rounded-xl text-sm font-bold bg-white text-orange-500 shadow-md transition-all duration-300";
+            const inaCls = "px-4 py-2 rounded-xl text-sm font-bold text-slate-400 hover:text-slate-200 transition-all duration-300";
+            langEnBtn.className = state.lang === 'EN' ? actCls : inaCls;
+            langThBtn.className = state.lang === 'TH' ? actCls : inaCls;
+        }
+
+        langEnBtn.addEventListener('click', () => { state.lang = 'EN'; applyLanguage(); });
+        langThBtn.addEventListener('click', () => { state.lang = 'TH'; applyLanguage(); });
+
+        btnPlayPause.addEventListener('click', () => { state.isPlaying = !state.isPlaying; updatePlayPauseUI(); });
+
+        function updatePlayPauseUI() {
+            if (state.isPlaying) {
+                playPauseIcon.className = "fa-solid fa-pause text-lg";
+                playPauseText.innerText = translations[state.lang].btn_pause;
+            } else {
+                playPauseIcon.className = "fa-solid fa-play text-lg pl-1";
+                playPauseText.innerText = translations[state.lang].btn_resume;
+            }
+        }
+
+        // ระบบขยับลวดทีละ 15 องศา พร้อมพล็อตกราฟทันทีแม้กด Pause อยู่
+        btnManualStep.addEventListener('click', () => {
+            state.isPlaying = false; updatePlayPauseUI();
+            state.currentAngle += (15 * Math.PI / 180);
+            if (state.currentAngle > Math.PI * 2) state.currentAngle -= Math.PI * 2;
+            const instantEMF = calculatePhysicalEMF(state.currentAngle);
+            state.graphData.push(instantEMF);
+            if (state.graphData.length > state.maxHistory) state.graphData.shift();
+        });
+
+        // ควบคุมความเร็ว
+        function updateSpeedValue(val) {
+            speedDisplayVal.innerText = `${val} RPM`;
+            hudRpmText.innerText = `${val} RPM`;
+            state.rotationSpeed = (val / 100) * 0.045; // คำนวณ Speed เชิงมุม
+            const btnA = "bg-emerald-600 text-white py-2 rounded-xl text-xs font-semibold shadow-md", btnI = "bg-slate-800 text-slate-300 hover:bg-slate-700 py-2 rounded-xl text-xs font-semibold transition";
+            presetStop.className = val === 0 ? btnA.replace('emerald', 'red') : btnI;
+            presetSlow.className = val === 15 ? btnA : btnI;
+            presetMed.className = val === 30 ? btnA : btnI;
+            presetFast.className = val === 75 ? btnA : btnI;
+        }
+        paramSpeed.addEventListener('input', (e) => updateSpeedValue(parseInt(e.target.value)));
+        presetStop.addEventListener('click', () => { paramSpeed.value = 0; updateSpeedValue(0); });
+        presetSlow.addEventListener('click', () => { paramSpeed.value = 15; updateSpeedValue(15); });
+        presetMed.addEventListener('click', () => { paramSpeed.value = 30; updateSpeedValue(30); });
+        presetFast.addEventListener('click', () => { paramSpeed.value = 75; updateSpeedValue(75); });
+
+        // ควบคุมฟิสิกส์ B และ N
+        paramMagnetic.addEventListener('input', (e) => {
+            const val = parseFloat(e.target.value) / 10;
+            magneticVal.innerText = `${val.toFixed(1)} Tesla`; state.magneticField = val;
+        });
+
+        function updateTurnsDisplay(val) { turnsVal.innerText = `${val} ${translations[state.lang].turns_unit}`; }
+        paramTurns.addEventListener('input', (e) => { state.turns = parseInt(e.target.value); updateTurnsDisplay(state.turns); });
+
+        // สลับโหมด AC/DC
+        btnTypeAc.addEventListener('click', () => { state.type = 'AC'; updateGeneratorTypeView(); state.graphData = []; });
+        btnTypeDc.addEventListener('click', () => { state.type = 'DC'; updateGeneratorTypeView(); state.graphData = []; });
+
+        // ยืด/หด สเกลกราฟ
+        paramGraphGain.addEventListener('input', (e) => {
+            state.graphGain = parseInt(e.target.value);
+            gainDisplay.innerText = `${(state.graphGain / 85).toFixed(1)}x`;
+        });
+
+        // ฟังก์ชันควบคุมกล้อง 3D
+        function setCameraPreset(x, y, z) { camera.position.set(x, y, z); orbitControls.target.set(0, 0.1, 0); orbitControls.update(); }
+        function setActiveCamBtn(activeBtn) {
+            [btnCamIso, btnCamFront, btnCamSide, btnCamTop].forEach(btn => btn.className = "px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition");
+            activeBtn.className = "px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-600 text-white hover:bg-amber-500 transition shadow";
+        }
+        btnCamIso.addEventListener('click', () => { setCameraPreset(6, 4.5, 8.5); setActiveCamBtn(btnCamIso); });
+        btnCamFront.addEventListener('click', () => { setCameraPreset(0, 0.2, 9); setActiveCamBtn(btnCamFront); });
+        btnCamSide.addEventListener('click', () => { setCameraPreset(9, 0.2, 0); setActiveCamBtn(btnCamSide); });
+        btnCamTop.addEventListener('click', () => { setCameraPreset(0.01, 9, 0); setActiveCamBtn(btnCamTop); });
+
+        // การ์ดหมุนมุมองศาแบบ Jump 
+        document.querySelectorAll('.angle-checkpoint-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.isPlaying = false; updatePlayPauseUI();
+                state.currentAngle = (parseInt(btn.getAttribute('data-angle')) * Math.PI / 180);
+            });
+        });
+
+        // ==========================================
+        // Safe Initialization (ระบบบูตแอปพลิเคชันอย่างปลอดภัย)
+        // ป้องกันบั๊กจอดำบน Google Sites หากสคริปต์โหลดไม่ทัน
+        // ==========================================
+        function initApp() {
+            // เช็กว่าระบบ 3D (Three.js) โหลดเสร็จหรือยัง
+            if (typeof THREE === 'undefined' || typeof THREE.OrbitControls === 'undefined') {
+                setTimeout(initApp, 150); // รออีกนิดแล้วเช็กใหม่
+                return;
+            }
+            init3D();
+            updateSpeedValue(parseInt(paramSpeed.value));
+            applyLanguage();
+            animate();
+        }
+
+        // สั่งรันเมื่อโครงสร้างหน้าเว็บพร้อม
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initApp);
+        } else {
+            initApp();
+        }
+
+    </script>
+</body>
+</html>
